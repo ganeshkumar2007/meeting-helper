@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Internship Meeting AI Helper</title>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 520px;
+      background: #1e293b;
+      padding: 20px;
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+    h2 { margin-top: 0; font-size: 18px; color: #38bdf8; }
+    input {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #fff;
+      margin-bottom: 12px;
+      font-size: 14px;
+    }
+    .btn-row { display: flex; gap: 10px; margin-bottom: 12px; }
+    button {
+      flex: 1;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 14px;
+      transition: 0.2s;
+    }
+    #connectBtn { background: #3b82f6; color: white; }
+    #connectBtn:hover { background: #2563eb; }
+    #recordBtn { background: #10b981; color: white; }
+    #recordBtn.recording { background: #ef4444; animation: pulse 1.2s infinite; }
+    #recordBtn:disabled { background: #475569; cursor: not-allowed; }
+    @keyframes pulse {
+      0% { opacity: 1; }
+      50% { opacity: 0.65; }
+      100% { opacity: 1; }
+    }
+    .status {
+      font-size: 13px;
+      color: #94a3b8;
+      margin-bottom: 14px;
+    }
+    .output-box {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 14px;
+      min-height: 160px;
+      white-space: pre-wrap;
+      line-height: 1.6;
+      font-size: 15px;
+    }
+    .tip {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>🎧 Meeting AI Helper (Tab Audio)</h2>
+
+    <input type="password" id="apiKey" placeholder="உங்க Gemini API Key-ஐ இங்க Paste பண்ணுங்க" />
+
+    <div class="btn-row">
+      <button id="connectBtn">1. மீட்டிங் டேப் கனெக்ட் செய்</button>
+      <button id="recordBtn" disabled>2. கேள்வியை கவனி (Start)</button>
+    </div>
+
+    <div class="status" id="status">நிலை: மீட்டிங் டேப் இன்னும் கனெக்ட் ஆகவில்லை.</div>
+
+    <div class="output-box" id="output">இங்கே நீங்க எக்ஸ்பிளைன் பண்ற மாதிரி சிம்பிள் இங்கிலீஷ்ல பதில் வரும்...</div>
+
+    <div class="tip">
+      💡 டிப்: அவங்க கேள்வி கேட்க ஆரம்பிச்சதும் <b>Spacebar</b> (அல்லது Start) அழுத்துங்க, முடிச்சதும் மறுபடியும் <b>Spacebar</b> அழுத்துங்க.
+    </div>
+  </div>
+
+  <script>
+    const apiKeyInput = document.getElementById('apiKey');
+    const connectBtn = document.getElementById('connectBtn');
+    const recordBtn = document.getElementById('recordBtn');
+    const statusEl = document.getElementById('status');
+    const outputEl = document.getElementById('output');
+
+    let audioStream = null;
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+
+    // 1. மீட்டிங் டேப் ஆடியோவை கனெக்ட் பண்றது
+    connectBtn.addEventListener('click', async () => {
+      try {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true
+        });
+
+        const audioTracks = displayStream.getAudioTracks();
+        if (audioTracks.length === 0) {
+          alert("⚠️ 'Also share tab audio' டிக் பண்ண மறந்துட்டீங்க! மறுபடியும் ட்ரை பண்ணுங்க.");
+          displayStream.getTracks().forEach(t => t.stop());
+          return;
+        }
+
+        // ஆடியோவை மட்டும் தனியா எடுத்துக்குறோம்
+        audioStream = new MediaStream(audioTracks);
+        statusEl.textContent = "✅ மீட்டிங் டேப் ஆடியோ கனெக்ட் ஆகிடுச்சு! இப்போ ரெடி.";
+        recordBtn.disabled = false;
+        connectBtn.textContent = "🔄 டேப் மாத்து";
+      } catch (err) {
+        statusEl.textContent = "❌ கனெக்ட் ஆகவில்லை: " + err.message;
+      }
+    });
+
+    // 2. கேள்வியை ரெக்கார்ட் பண்ணி பதில் கேட்குறது
+    function toggleRecording() {
+      if (!audioStream) return;
+
+      if (!isRecording) {
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(audioStream, { mimeType: 'audio/webm' });
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = async () => {
+          const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+          await askGemini(audioBlob);
+        };
+
+        mediaRecorder.start();
+        isRecording = true;
+        recordBtn.textContent = "⏹️ பதில் காட்டு (Get Answer)";
+        recordBtn.classList.add('recording');
+        statusEl.textContent = "🎙️ அவங்க கேக்குற கேள்வியை கவனிச்சிட்டு இருக்கேன்...";
+      } else {
+        mediaRecorder.stop();
+        isRecording = false;
+        recordBtn.textContent = "2. கேள்வியை கவனி (Start)";
+        recordBtn.classList.remove('recording');
+        statusEl.textContent = "⏳ பதில் ரெடி பண்ணிட்டு இருக்கேன்...";
+      }
+    }
+
+    recordBtn.addEventListener('click', toggleRecording);
+
+    // Spacebar அழுத்தினாலும் Start/Stop ஆகும்
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && document.activeElement !== apiKeyInput && !recordBtn.disabled) {
+        e.preventDefault();
+        toggleRecording();
+      }
+    });
+
+    // 3. ஆடியோவை Gemini API-க்கு அனுப்புறது
+    async function askGemini(blob) {
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) {
+        outputEl.textContent = "⚠️ முதல்ல மேல உங்க Gemini API Key-ஐ போடுங்க!";
+        statusEl.textContent = "❌ API Key இல்லை.";
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.readAsDataURL(blob);
+      reader.onloadend = async () => {
+        const base64Audio = reader.result.split(',')[1];
+
+        try {
+          const response = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{
+                  parts: [
+                    {
+                      text: "Listen to this internship meeting audio. Give a direct, natural spoken English answer (3 to 4 short sentences) as if an Indian college student is calmly explaining it to their mentor. Start naturally like 'Sure, actually...' or 'Yes, basically...'. Use very simple everyday English words so I can read it aloud smoothly."
+                    },
+                    {
+                      inlineData: {
+                        mimeType: 'audio/webm',
+                        data: base64Audio
+                      }
+                    }
+                  ]
+                }]
+              })
+            }
+          );
+
+          const data = await response.json();
+          if (data.error) {
+            outputEl.textContent = "❌ API Error: " + data.error.message;
+            statusEl.textContent = "❌ எரர் வந்திருக்கு.";
+          } else {
+            const answer = data.candidates[0].content.parts[0].text;
+            outputEl.textContent = answer;
+            statusEl.textContent = "✅ பதில் ரெடி! அடுத்த கேள்விக்கு Spacebar அழுத்துங்க.";
+          }
+        } catch (err) {
+          outputEl.textContent = "❌ நெட்வொர்க் எரர்: " + err.message;
+          statusEl.textContent = "❌ அனுப்ப முடியல.";
+        }
+      };
+    }
+  </script>
+</body>
+</html>
